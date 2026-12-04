@@ -12,6 +12,7 @@ Notable changes to StegoCrypt. Dates are when the change landed on `main`.
 - **Video output keeps its full length and audio (2026-11-25).** Embedding used to stop writing frames once the payload was in, so a 13 s clip came out at 3 s with no sound. The remaining frames are now copied through and the source audio is added to the output. Existing stego videos still extract.
 - With h264rgb and an output name other than `.mkv`, the post-embed check opened the wrong file, because the output had been renamed to `.mkv`.
 - Image embedding no longer passes the `mode` argument that Pillow 13 removes from `Image.fromarray`.
+- **CLI keeps filenames (2026-12-04).** `embed -f` now stores the file's name (as the GUI always did), and `extract` saves an embedded file under that name instead of printing it when it happens to be text. The stored name is reduced to a bare filename, and existing files are never overwritten (`name (1).ext`). `-o` is now always honoured, including for text. Messages printed to a redirected stdout are written as UTF-8.
 - ECC parity bytes are now checked to be in the 1–254 range.
 - When extraction fails, the error message now names the likely causes (wrong password, a mismatched ECC/stealth setting, or too much damage).
 
