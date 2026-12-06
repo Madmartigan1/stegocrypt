@@ -19,8 +19,8 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          # Apple Silicon
-          - runner: macos-14
+          # Apple Silicon (macos-14 was retired: "configuration not supported", Dec 2026)
+          - runner: macos-15
             arch: arm64
             dmg_suffix: arm64
           # Intel (macos-13 was retired Dec 2025; macos-15-intel is the last
@@ -63,7 +63,7 @@ jobs:
         run: |
           ICON_FLAG=""
           if [ -f assets/stegocrypt.icns ]; then ICON_FLAG="--icon assets/stegocrypt.icns"; fi
-          # Build native for this runner (arm64 on macos-14, x86_64 on macos-15-intel)
+          # Build native for this runner (arm64 on macos-15, x86_64 on macos-15-intel)
           python -m PyInstaller --clean --windowed --name "StegoCrypt" ${ICON_FLAG} \
             --collect-submodules=cv2 --collect-submodules=Crypto --collect-all=PIL \
             main.py
