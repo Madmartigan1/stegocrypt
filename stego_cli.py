@@ -9,9 +9,15 @@ Usage:
   Embed file:
     python stego_cli.py embed -i cover.png -o cover_stego.png -p hunter2 -f secret.pdf
 
-  Extract (prints text to stdout if UTF-8, writes binary to --out or default):
+  Extract:
     python stego_cli.py extract -i cover_stego.mkv -p "MyPwd"
-    python stego_cli.py extract -i cover_stego.png -p hunter2 --out recovered.bin
+    python stego_cli.py extract -i cover_stego.png -p hunter2 --out recovered.pdf
+
+  Where the extracted secret goes:
+    --out given             -> always written to that path
+    embedded with -f        -> saved under its original filename in the current folder
+                               (never overwrites: "name (1).ext" etc.)
+    embedded with -m        -> printed to stdout (binary falls back to <input>_secret.bin)
 """
 
 import os
@@ -32,6 +38,36 @@ def is_image(path: str) -> bool:
 
 def is_video(path: str) -> bool:
     return os.path.splitext(path.lower())[1] in VIDEO_EXTS
+
+def _safe_filename(name: str) -> str:
+    """Reduce a filename read from a stego file to a bare name: the stego file may be
+    untrusted, so drop any directory parts (both separators) and drive letters."""
+    name = name.replace("\\", "/").split("/")[-1]
+    name = name.split(":")[-1].strip().strip(".")
+    return name
+
+def _unique_path(path: str) -> str:
+    """Return path, or 'stem (n).ext' if it already exists, so nothing is overwritten."""
+    if not os.path.exists(path):
+        return path
+    stem, ext = os.path.splitext(path)
+    n = 1
+    while os.path.exists(f"{stem} ({n}){ext}"):
+        n += 1
+    return f"{stem} ({n}){ext}"
+
+def _print_text(text: str) -> None:
+    # Redirected/piped stdout on Windows defaults to the ANSI code page, which mangles
+    # non-Latin text, so write exact UTF-8 there. Interactive consoles handle Unicode.
+    if sys.stdout.isatty():
+        try:
+            print(text)
+            return
+        except UnicodeEncodeError:
+            pass
+    sys.stdout.flush()
+    sys.stdout.buffer.write(text.encode("utf-8") + b"\n")
+    sys.stdout.flush()
 
 def progress_printer_factory(verbose: bool):
     if not verbose:
@@ -62,6 +98,7 @@ def do_embed(args: argparse.Namespace) -> int:
         return 2
 
     # Build secret bytes
+    orig_name = None
     if args.message is not None:
         secret = args.message.encode("utf-8")
         if args.verbose:
@@ -72,12 +109,14 @@ def do_embed(args: argparse.Namespace) -> int:
             return 2
         with open(args.embed_file, "rb") as fh:
             secret = fh.read()
+        # Store the original filename (as the GUI does) so extraction can restore it.
+        orig_name = os.path.basename(args.embed_file)
         if args.verbose:
             print(f"[info] Embedding file '{args.embed_file}' ({len(secret)} bytes)")
 
     # Build payload (header + encrypted, optionally ECC)
     try:
-        full = build_payload(secret, args.password, use_rs=args.use_ecc, rs_nsym=args.rs_nsym)
+        full = build_payload(secret, args.password, use_rs=args.use_ecc, rs_nsym=args.rs_nsym, orig_name=orig_name)
     except Exception as e:
         print(f"[error] Failed to build payload: {e}", file=sys.stderr)
         if args.verbose: traceback.print_exc()
@@ -164,40 +203,35 @@ def do_extract(args: argparse.Namespace) -> int:
         if args.verbose: traceback.print_exc()
         return 5
 
-    # Try to print as UTF-8 text; otherwise write to file
-    try:
-        text = pt_bytes.decode("utf-8")
-        print(text)  # to stdout
-        if args.verbose:
-            print("[ok] Extracted UTF-8 text to stdout.")
-        return 0
-    except Exception:
-        # Binary payload (raw bytes)
-        out_path = args.out_path
-        if not out_path:
-            # Prefer filename from metadata, if present
-            filename = None
-            try:
-                filename = meta.get("filename")
-            except Exception:
-                filename = None
-            if filename:
-                out_path = filename
-            else:
-                base, _ = os.path.splitext(args.in_path)
-                out_path = base + "_secret.bin"
-            if args.verbose:
-                print(f"[info] No --out provided; writing binary to {out_path}")
+    filename = _safe_filename(meta.get("filename") or "") if isinstance(meta, dict) else ""
+
+    if args.out_path:
+        out_path = args.out_path                       # explicit path: always write the bytes
+    elif filename:
+        out_path = _unique_path(filename)              # embedded file: restore its name
+    else:
+        # Typed message (or a file embedded by an older CLI, which stored no name)
         try:
-            with open(out_path, "wb") as fh:
-                fh.write(pt_bytes)
+            text = pt_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            text = None
+        if text is not None:
+            _print_text(text)
             if args.verbose:
-                print(f"[ok] Extracted binary saved to: {out_path}")
+                print("[ok] Extracted UTF-8 text to stdout.")
             return 0
-        except Exception as e:
-            print(f"[error] Could not write binary output: {e}", file=sys.stderr)
-            if args.verbose: traceback.print_exc()
-            return 6
+        base, _ = os.path.splitext(args.in_path)
+        out_path = _unique_path(base + "_secret.bin")
+
+    try:
+        with open(out_path, "wb") as fh:
+            fh.write(pt_bytes)
+    except Exception as e:
+        print(f"[error] Could not write output: {e}", file=sys.stderr)
+        if args.verbose: traceback.print_exc()
+        return 6
+    print(f"[ok] Extracted {len(pt_bytes)} bytes to: {out_path}")
+    return 0
 
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(description="Steganography (image/video) — CLI for the GUI backend")
@@ -209,7 +243,7 @@ def build_parser() -> argparse.ArgumentParser:
         if is_embed:
             embed_parser.add_argument("-o", "--out", dest="out_path", required=True, help="Output stego image/video")
         else:
-            embed_parser.add_argument("-o", "--out", dest="out_path", help="Output for extracted binary (if payload is not UTF-8 text)")
+            embed_parser.add_argument("-o", "--out", dest="out_path", help="Where to save the extracted secret (default: its original filename, or stdout for text messages)")
         embed_parser.add_argument("-p", "--password", dest="password", required=True, help="Password for encryption/decryption")
         embed_parser.add_argument("--lsb", type=int, default=1, help="LSBs per channel to use (1-3). Default: 1")
         embed_parser.add_argument("--no-spread", action="store_true", help="Disable pseudo-random spreading (default: enabled)")

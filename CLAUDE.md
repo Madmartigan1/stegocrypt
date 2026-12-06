@@ -47,7 +47,7 @@ The key comes from PBKDF2-SHA256 (200k iterations) using the salt. `HEADER_LEN` 
 
 **Settings that are not stored in the file:** `spread`, `use_ecc`/`rs_nsym`, and (for video) `chunk_frames` must be passed identically at extract time. Only `lsb` is auto-detected.
 
-**GUI vs CLI:** `app_gui.App.run` duplicates the CLI's dispatch logic (extension → image/video, text-vs-binary output handling) rather than sharing it, so behaviour changes usually need applying in both places. Only the GUI passes `orig_name` to `build_payload`.
+**GUI vs CLI:** `app_gui.App.run` duplicates the CLI's dispatch logic (extension → image/video, text-vs-binary output handling) rather than sharing it, so behaviour changes usually need applying in both places. Both pass `orig_name` to `build_payload` when a file is embedded. On extract, both treat a stored filename as "this is a file" and no filename as "typed message". The CLI reduces the stored name to a bare filename (it comes from an untrusted stego file) and never overwrites an existing file.
 
 ## Known issues (as of 2026-11)
 
@@ -55,4 +55,4 @@ The key comes from PBKDF2-SHA256 (200k iterations) using the salt. `HEADER_LEN` 
 - Fixed on `main` after v1.0.7 (2026-11, PR #19): Reed-Solomon used to be applied inside the AES-GCM envelope, so any bit error failed the GCM tag and ECC did nothing. See "ECC is encrypt-then-RS" above.
 - The header and salt (the first 256 slots) have no error protection.
 - Fixed on `main` after v1.0.7 (2026-11): video embedding used to cut the output short at the last payload chunk and drop the audio. The frames after the payload are now copied through unchanged, and `LosslessWriter(audio_src=...)` adds the source audio (copied as-is, re-encoded if the container won't accept it, video-only with a warning as a last resort). Expect large outputs: a full-length lossless 1080p video is hundreds of MB, and the temp PNG frames take more space than that during embedding.
-- The CLI does not pass `orig_name` to `build_payload`, so filenames are not preserved. Embedded files that are valid UTF-8 are printed to stdout rather than saved.
+- Fixed on `main` after v1.0.7 (2026-12): the CLI did not store filenames, so embedded files that were valid UTF-8 were printed rather than saved, and `-o` was ignored for text. Files embedded with the CLI by v1.0.7 or earlier still have no stored name, so they are printed if they are valid UTF-8 (pass `-o` to save them).

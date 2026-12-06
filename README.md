@@ -106,8 +106,15 @@ python main.py
 # Embed text into an image
 python stego_cli.py embed -i cover.png -o out.png -p "secret123" -m "Hello world"
 
-# Extract (prints UTF-8 or writes binary if needed)
+# Embed a file into an image (its filename is stored too)
+python stego_cli.py embed -i cover.png -o out.png -p "secret123" -f report.pdf
+
+# Extract: a typed message is printed; an embedded file is saved under its
+# original name in the current folder (never overwriting an existing file)
 python stego_cli.py extract -i out.png -p "secret123"
+
+# Extract to a path of your choice
+python stego_cli.py extract -i out.png -p "secret123" -o recovered.pdf
 ```
 
 ---
